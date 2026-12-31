@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
 using System;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
@@ -36,6 +37,43 @@ namespace IsaacCustomPets
             CreateRecipe().AddIngredient(ItemID.DirtBlock, 1).Register();
         }
     }
+
+    // Custom projectile that renders the exact held item / Rainbow Poop texture instead of blue sparkles!
+    public class IsaacRelicProjectile : ModProjectile
+    {
+        public override string Texture => "IsaacCustomPets/Content/UI/IsaacSpawnerTablet";
+        public string EffectKey = "";
+
+        public override void SetDefaults()
+        {
+            Projectile.width = 28;
+            Projectile.height = 28;
+            Projectile.friendly = true;
+            Projectile.DamageType = DamageClass.Magic;
+            Projectile.penetrate = 2;
+            Projectile.timeLeft = 180;
+            Projectile.tileCollide = true;
+        }
+
+        public override void AI()
+        {
+            Projectile.rotation += 0.18f * Projectile.direction;
+        }
+
+        public override bool PreDraw(ref Color lightColor)
+        {
+            string p = $"IsaacCustomPets/Content/Popups/{EffectKey}";
+            if (!string.IsNullOrEmpty(EffectKey) && ModContent.HasAsset(p))
+            {
+                Texture2D tex = ModContent.Request<Texture2D>(p, AssetRequestMode.ImmediateLoad).Value;
+                float fit = Math.Min(36f / Math.Max(1, tex.Width), 36f / Math.Max(1, tex.Height));
+                Main.EntitySpriteDraw(tex, Projectile.Center - Main.screenPosition, null, lightColor, Projectile.rotation, tex.Size() * 0.5f, fit, SpriteEffects.None, 0);
+                return false;
+            }
+            return true;
+        }
+    }
+
     public class IsaacRelicOrb : ModItem
     {
         public override string Texture => "IsaacCustomPets/Content/UI/IsaacSpawnerTablet";
@@ -56,14 +94,16 @@ namespace IsaacCustomPets
             Item.rare = ItemRarityID.Pink;
             Item.UseSound = SoundID.Item21;
             Item.autoReuse = true;
-            Item.shoot = ProjectileID.WaterBolt;
+            Item.shoot = ModContent.ProjectileType<IsaacRelicProjectile>();
             Item.shootSpeed = 11f;
         }
 
-        public override void ModifyTooltips(System.Collections.Generic.List<TooltipLine> tooltips)
+        public override bool Shoot(Player player, EntitySource_ItemUse_WithAmmo source, Vector2 position, Vector2 velocity, int type, int damage, float knockback)
         {
-            tooltips.Add(new TooltipLine(Mod, "RelicName", $"Pack Item: {EffectLabel}"));
-            tooltips.Add(new TooltipLine(Mod, "RelicHint", "Tap to fire Isaac tears and trigger its visual effect!"));
+            int idx = Projectile.NewProjectile(source, position, velocity, type, damage, knockback, player.whoAmI);
+            if (idx >= 0 && idx < Main.maxProjectiles && Main.projectile[idx].ModProjectile is IsaacRelicProjectile proj)
+                proj.EffectKey = EffectKey;
+            return false;
         }
 
         public override bool? UseItem(Player player)
@@ -121,85 +161,46 @@ namespace IsaacCustomPets
     public class DynamicIsaacNPC : ModNPC
     {
         public override string Texture => "IsaacCustomPets/Content/UI/IsaacSpawnerTablet";
-
         public string SpriteKey = "";
         public string OverlayKey = "";
         public int ChosenFrame = 0;
         private int attackCooldown = 0;
 
-        public override void SetStaticDefaults()
-        {
-            Main.npcFrameCount[Type] = 1;
-        }
+        public override void SetStaticDefaults() { Main.npcFrameCount[Type] = 1; }
 
         public override void SetDefaults()
         {
-            NPC.width = 40;
-            NPC.height = 48;
-            NPC.damage = 18;
-            NPC.defense = 10;
-            NPC.lifeMax = 500;
-            NPC.HitSound = SoundID.NPCHit1;
-            NPC.DeathSound = SoundID.NPCDeath1;
-            NPC.value = 0f;
+            NPC.width = 40; NPC.height = 48; NPC.damage = 18; NPC.defense = 10;
+            NPC.lifeMax = 500; NPC.HitSound = SoundID.NPCHit1; NPC.DeathSound = SoundID.NPCDeath1;
             NPC.knockBackResist = 0.5f;
         }
 
         public void Configure(string key, int frame, int mode, string overlay = "")
         {
-            SpriteKey = key;
-            OverlayKey = overlay;
-            ChosenFrame = frame;
-            NPC.ai[0] = mode;
+            SpriteKey = key; OverlayKey = overlay; ChosenFrame = frame; NPC.ai[0] = mode;
             int hash = Math.Abs(key.GetHashCode());
-
-            if (mode == 0)
-            {
-                NPC.friendly = true;
-                NPC.dontTakeDamage = true;
-                NPC.noGravity = true;
-                NPC.noTileCollide = true;
-                NPC.aiStyle = -1;
-            }
-            else if (mode == 1)
-            {
-                NPC.friendly = true;
-                NPC.townNPC = true;
-                NPC.dontTakeDamage = false;
-                NPC.lifeMax = 2000;
-                NPC.life = 2000;
-                NPC.aiStyle = 7;
-                AIType = NPCID.Guide;
-            }
+            if (mode == 0) { NPC.friendly = true; NPC.dontTakeDamage = true; NPC.noGravity = true; NPC.noTileCollide = true; NPC.aiStyle = -1; }
+            else if (mode == 1) { NPC.friendly = true; NPC.townNPC = true; NPC.lifeMax = 2000; NPC.life = 2000; NPC.aiStyle = 7; AIType = NPCID.Guide; }
             else if (mode == 2)
             {
-                NPC.friendly = false;
-                NPC.lifeMax = 650;
-                NPC.life = 650;
-                NPC.damage = 28;
-                int archetype = hash % 3;
-                if (archetype == 0) { NPC.aiStyle = 3; AIType = NPCID.Zombie; }
-                else if (archetype == 1) { NPC.noGravity = true; NPC.aiStyle = 2; AIType = NPCID.DemonEye; }
+                NPC.friendly = false; NPC.lifeMax = 650; NPC.life = 650; NPC.damage = 28;
+                int arch = hash % 3;
+                if (arch == 0) { NPC.aiStyle = 3; AIType = NPCID.Zombie; }
+                else if (arch == 1) { NPC.noGravity = true; NPC.aiStyle = 2; AIType = NPCID.DemonEye; }
                 else { NPC.aiStyle = 8; AIType = NPCID.DarkCaster; }
             }
             else if (mode == 3)
             {
-                NPC.friendly = false;
-                NPC.boss = true;
-                NPC.scale = 1.6f;
-                NPC.lifeMax = 15000;
-                NPC.life = 15000;
-                NPC.damage = 55;
-                NPC.noGravity = true;
-                NPC.noTileCollide = true;
+                NPC.friendly = false; NPC.boss = true; NPC.scale = 1.6f; NPC.lifeMax = 15000; NPC.life = 15000;
+                NPC.damage = 55; NPC.noGravity = true; NPC.noTileCollide = true;
                 NPC.aiStyle = (hash % 2 == 0) ? 4 : 5;
                 AIType = (hash % 2 == 0) ? NPCID.EyeofCthulhu : NPCID.QueenBee;
             }
         }
+
         public override void AI()
         {
             if (attackCooldown > 0) attackCooldown--;
-
             if (NPC.ai[0] == 2 || NPC.ai[0] == 3)
             {
                 Player targetP = Main.player[Player.FindClosest(NPC.position, NPC.width, NPC.height)];
@@ -207,15 +208,7 @@ namespace IsaacCustomPets
                 {
                     attackCooldown = NPC.ai[0] == 3 ? 45 : 70;
                     Vector2 dir = Vector2.Normalize(targetP.Center - NPC.Center);
-                    if (NPC.ai[0] == 3)
-                    {
-                        for (int s = -1; s <= 1; s++)
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, dir.RotatedBy(s * 0.25f) * 8.5f, ProjectileID.WaterBolt, 20, 1f, Main.myPlayer);
-                    }
-                    else
-                    {
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, dir * 8f, ProjectileID.WaterBolt, 15, 1f, Main.myPlayer);
-                    }
+                    Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, dir * 8f, ProjectileID.BloodShot, 16, 1f, Main.myPlayer);
                 }
             }
             else
@@ -229,7 +222,7 @@ namespace IsaacCustomPets
                         {
                             attackCooldown = 50;
                             Vector2 vel = Vector2.Normalize(enemy.Center - NPC.Center) * 9f;
-                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, vel, ProjectileID.WaterStream, 14, 1f, Main.myPlayer);
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, vel, ProjectileID.BloodShot, 14, 1f, Main.myPlayer);
                         }
                         break;
                     }
@@ -239,10 +232,8 @@ namespace IsaacCustomPets
             if (NPC.ai[0] == 0)
             {
                 Player p = Main.player[Player.FindClosest(NPC.position, NPC.width, NPC.height)];
-                int myIndex = 0;
-                int totalPets = 0;
+                int myIndex = 0, totalPets = 0;
                 Vector2 separation = Vector2.Zero;
-
                 for (int i = 0; i < Main.maxNPCs; i++)
                 {
                     NPC other = Main.npc[i];
@@ -262,23 +253,15 @@ namespace IsaacCustomPets
                         }
                     }
                 }
-
                 float spreadX = (-58f - (myIndex * 42f)) * p.direction;
                 float waveY = -42f + (float)Math.Sin(Main.GameUpdateCount * 0.08f + myIndex * 1.4f) * 11f;
                 Vector2 target = p.Center + new Vector2(spreadX, waveY);
                 Vector2 diff = target - NPC.Center;
                 if (diff.Length() > 1400f) NPC.Center = target;
-
                 NPC.velocity = Vector2.Lerp(NPC.velocity, diff * 0.09f + separation, 0.2f);
                 NPC.spriteDirection = (p.Center.X - NPC.Center.X) >= 0 ? 1 : -1;
-                NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.025f, -0.2f, 0.2f);
-                Lighting.AddLight(NPC.Center, 0.8f, 0.5f, 0.9f);
             }
-            else
-            {
-                NPC.spriteDirection = NPC.velocity.X >= 0 ? 1 : -1;
-                NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.015f, -0.15f, 0.15f);
-            }
+            else NPC.spriteDirection = NPC.velocity.X >= 0 ? 1 : -1;
         }
 
         public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
@@ -287,7 +270,6 @@ namespace IsaacCustomPets
             int count = 1;
             while (count < 6 && ModContent.HasAsset($"IsaacCustomPets/Content/Entities/{SpriteKey}_{count}"))
                 count++;
-
             int frameIdx = (int)(Main.GameUpdateCount / 8 + NPC.whoAmI) % count;
             string path = $"IsaacCustomPets/Content/Entities/{SpriteKey}_{frameIdx}";
             if (!ModContent.HasAsset(path)) path = $"IsaacCustomPets/Content/Entities/{SpriteKey}_0";
@@ -295,8 +277,7 @@ namespace IsaacCustomPets
 
             Texture2D tex = ModContent.Request<Texture2D>(path, AssetRequestMode.ImmediateLoad).Value;
             SpriteEffects fx = NPC.spriteDirection == -1 ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-            Vector2 origin = tex.Size() * 0.5f;
-            spriteBatch.Draw(tex, NPC.Center - screenPos, null, drawColor, 0f, origin, NPC.scale, fx, 0f);
+            spriteBatch.Draw(tex, NPC.Center - screenPos, null, drawColor, 0f, tex.Size() * 0.5f, NPC.scale, fx, 0f);
 
             if (!string.IsNullOrEmpty(OverlayKey))
             {

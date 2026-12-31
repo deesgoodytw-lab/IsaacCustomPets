@@ -30,34 +30,27 @@ def flood_clear_bg(im):
 
 def resolve_spritesheet(mod_path, rel_path):
     rel_clean = rel_path.replace("\\", "/").lstrip("./")
-    candidates = [
-        os.path.join(mod_path, "resources", rel_clean),
-        os.path.join(mod_path, "resources-dlc3", rel_clean),
-        os.path.join(mod_path, rel_clean),
-    ]
-    for c in candidates:
+    for sub in ("resources", "resources-dlc3", ""):
+        c = os.path.join(mod_path, sub, rel_clean) if sub else os.path.join(mod_path, rel_clean)
         if os.path.exists(c):
             return c
-    # Case-insensitive fallback inside mod_path
-    target_name = os.path.basename(rel_clean).lower()
+    target = os.path.basename(rel_clean).lower()
     for root, _, files in os.walk(mod_path):
         for f in files:
-            if f.lower() == target_name:
+            if f.lower() == target:
                 return os.path.join(root, f)
     return None
 
 def render_anm2_frames(anm2_path, mod_path):
     try:
-        tree = ET.parse(anm2_path)
-        root = tree.getroot()
+        root = ET.parse(anm2_path).getroot()
     except Exception:
         return []
 
     sheets = {}
     for ss in root.findall(".//Spritesheet"):
         sid = ss.attrib.get("Id", "0")
-        spath = ss.attrib.get("Path", "")
-        resolved = resolve_spritesheet(mod_path, spath)
+        resolved = resolve_spritesheet(mod_path, ss.attrib.get("Path", ""))
         if resolved:
             try:
                 sheets[sid] = flood_clear_bg(Image.open(resolved))
@@ -66,78 +59,90 @@ def render_anm2_frames(anm2_path, mod_path):
     if not sheets:
         return []
 
-    layer_to_sheet = {}
-    for lyr in root.findall(".//Layer"):
-        lid = lyr.attrib.get("Id", "0")
-        sid = lyr.attrib.get("SpritesheetId", "0")
-        if sid in sheets:
-            layer_to_sheet[lid] = sheets[sid]
+    layer_to_sheet = {
+        lyr.attrib.get("Id", "0"): sheets[lyr.attrib.get("SpritesheetId", "0")]
+        for lyr in root.findall(".//Layer")
+        if lyr.attrib.get("SpritesheetId", "0") in sheets
+    }
 
     anims = root.findall(".//Animation")
     if not anims:
         return []
 
-    # Prefer side-walk / float / idle animations first, then attack animations
-    preferred = ["WalkRight", "WalkLeft", "Float", "Idle", "WalkDown", "Appear", "Attack", "Shoot"]
-    chosen_anims = []
+    preferred = ["WalkRight", "WalkDown", "Float", "Idle", "WalkLeft", "Attack", "Shoot"]
+    chosen = []
     for p in preferred:
         for a in anims:
-            if p.lower() in a.attrib.get("Name", "").lower() and a not in chosen_anims:
-                chosen_anims.append(a)
+            if p.lower() in a.attrib.get("Name", "").lower() and a not in chosen:
+                chosen.append(a)
                 break
-        if len(chosen_anims) >= 2:
+        if len(chosen) >= 2:
             break
-    if not chosen_anims:
-        chosen_anims = [anims[0]]
+    if not chosen:
+        chosen = [anims[0]]
 
-    rendered_frames = []
-    for anim in chosen_anims:
+    frames_out = []
+    for anim in chosen:
         layer_anims = anim.findall(".//LayerAnimation")
         if not layer_anims:
             continue
-        max_len = int(anim.attrib.get("FrameNum", "1"))
-        step = max(1, max_len // 4)
-        sample_ticks = [0, step, step * 2, step * 3]
+        max_len = max(1, int(anim.attrib.get("FrameNum", "1")))
+        ticks = sorted(set([0, max_len // 4, max_len // 2, (max_len * 3) // 4]))
 
-        for tick in sample_ticks:
-            if len(rendered_frames) >= 6:
+        for tick in ticks:
+            if len(frames_out) >= 6:
                 break
-            canvas = Image.new("RGBA", (180, 180), (0, 0, 0, 0))
-            cx, cy = 90, 110
-            drew_any = False
+            canvas = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+            cx, cy = 100, 120
+            drew = False
 
             for la in layer_anims:
                 lid = la.attrib.get("LayerId", "0")
                 if lid not in layer_to_sheet or la.attrib.get("Visible", "true").lower() == "false":
                     continue
                 sheet = layer_to_sheet[lid]
+                kfs = la.findall("Frame")
+                if not kfs:
+                    continue
 
-                # Walk frames to find active keyframe at `tick`
                 cur_t = 0
-                active_kf = None
-                for kf in la.findall("Frame"):
-                    dur = int(kf.attrib.get("Delay", "1"))
+                kf_idx = 0
+                for idx_k, kf in enumerate(kfs):
+                    dur = max(1, int(kf.attrib.get("Delay", "1")))
                     if cur_t <= tick < cur_t + dur:
-                        active_kf = kf
+                        kf_idx = idx_k
                         break
                     cur_t += dur
-                    active_kf = kf
-                if active_kf is None or active_kf.attrib.get("Visible", "true").lower() == "false":
+                    kf_idx = idx_k
+
+                kf = kfs[kf_idx]
+                if kf.attrib.get("Visible", "true").lower() == "false":
                     continue
 
-                w = int(float(active_kf.attrib.get("Width", "0")))
-                h = int(float(active_kf.attrib.get("Height", "0")))
+                w = int(float(kf.attrib.get("Width", "0")))
+                h = int(float(kf.attrib.get("Height", "0")))
                 if w <= 0 or h <= 0:
                     continue
-                xc = int(float(active_kf.attrib.get("XCrop", "0")))
-                yc = int(float(active_kf.attrib.get("YCrop", "0")))
-                xp = float(active_kf.attrib.get("XPosition", "0"))
-                yp = float(active_kf.attrib.get("YPosition", "0"))
-                xpiv = float(active_kf.attrib.get("XPivot", "0"))
-                ypiv = float(active_kf.attrib.get("YPivot", "0"))
-                xs = float(active_kf.attrib.get("XScale", "100")) / 100.0
-                ys = float(active_kf.attrib.get("YScale", "100")) / 100.0
-                rot = -float(active_kf.attrib.get("Rotation", "0"))
+                xc = int(float(kf.attrib.get("XCrop", "0")))
+                yc = int(float(kf.attrib.get("YCrop", "0")))
+
+                # Interpolate position/scale if Interpolated="true"
+                xp = float(kf.attrib.get("XPosition", "0"))
+                yp = float(kf.attrib.get("YPosition", "0"))
+                xs = float(kf.attrib.get("XScale", "100")) / 100.0
+                ys = float(kf.attrib.get("YScale", "100")) / 100.0
+                if kf.attrib.get("Interpolated", "false").lower() == "true" and kf_idx + 1 < len(kfs):
+                    nkf = kfs[kf_idx + 1]
+                    dur = max(1, int(kf.attrib.get("Delay", "1")))
+                    t_frac = max(0.0, min(1.0, (tick - cur_t) / float(dur)))
+                    xp += (float(nkf.attrib.get("XPosition", xp)) - xp) * t_frac
+                    yp += (float(nkf.attrib.get("YPosition", yp)) - yp) * t_frac
+                    xs += ((float(nkf.attrib.get("XScale", xs * 100)) / 100.0) - xs) * t_frac
+                    ys += ((float(nkf.attrib.get("YScale", ys * 100)) / 100.0) - ys) * t_frac
+
+                xpiv = float(kf.attrib.get("XPivot", "0"))
+                ypiv = float(kf.attrib.get("YPivot", "0"))
+                rot = -float(kf.attrib.get("Rotation", "0"))
 
                 part = sheet.crop((xc, yc, min(sheet.width, xc + w), min(sheet.height, yc + h)))
                 nw, nh = max(1, int(abs(w * xs))), max(1, int(abs(h * ys)))
@@ -147,19 +152,17 @@ def render_anm2_frames(anm2_path, mod_path):
                 if abs(rot) > 0.5:
                     part = part.rotate(rot, resample=Image.NEAREST, expand=True)
 
-                px_pos = int(cx + xp - xpiv * abs(xs))
-                py_pos = int(cy + yp - ypiv * abs(ys))
-                canvas.paste(part, (px_pos, py_pos), part)
-                drew_any = True
+                canvas.paste(part, (int(cx + xp - xpiv * abs(xs)), int(cy + yp - ypiv * abs(ys))), part)
+                drew = True
 
-            if drew_any and canvas.getbbox():
-                cropped = canvas.crop(canvas.getbbox())
-                if cropped.width >= 20 and cropped.height >= 20:
-                    if cropped.width > 88 or cropped.height > 88:
-                        cropped.thumbnail((88, 88), Image.NEAREST)
-                    rendered_frames.append(cropped)
+            if drew and canvas.getbbox():
+                crop = canvas.crop(canvas.getbbox())
+                if crop.width >= 22 and crop.height >= 22:
+                    if crop.width > 88 or crop.height > 88:
+                        crop.thumbnail((88, 88), Image.NEAREST)
+                    frames_out.append(crop)
 
-    return rendered_frames
+    return frames_out
 seen = set()
 manifest = []
 effects_manifest = []
@@ -172,7 +175,6 @@ for mod_path in sorted(glob.glob(f"{mods_root}/*")):
         continue
     pack_tag = re.sub(r"[^a-zA-Z0-9]+", " ", mod_folder).strip()[:16] or "Pack"
 
-    # 1. Parse real .anm2 animations for characters, familiars, enemies, bosses
     for anm2 in sorted(glob.glob(f"{mod_path}/**/*.anm2", recursive=True)):
         low = anm2.lower()
         if "/gfx/" not in low:
@@ -198,7 +200,6 @@ for mod_path in sorted(glob.glob(f"{mods_root}/*")):
             continue
 
         seen.add(key.lower())
-        # Normalize frame canvas sizes so all frames share the same center anchor
         mw = max(f.width for f in frames)
         mh = max(f.height for f in frames)
         for idx, fr in enumerate(frames):
@@ -209,28 +210,40 @@ for mod_path in sorted(glob.glob(f"{mods_root}/*")):
         label = re.sub(r"([a-z])([A-Z])", r"\1 \2", key)
         manifest.append((pack_tag, cat, key, label, len(frames)))
 
-    # 2. Keep existing items / costumes / popups for the Effects tab
     for png in sorted(glob.glob(f"{mod_path}/**/*.png", recursive=True)):
         low = png.lower()
-        if not ("/items/" in low or "/costumes/" in low or "/ui/" in low or "giantbook" in low or "portrait" in low):
+        if "/gfx/" not in low:
             continue
-        base = os.path.splitext(os.path.basename(png))[0]
-        clean = re.sub(r"^(familiar|costume|character|boss|monster|collectibles|trinkets|portrait|giantbook)_(shooters|spawners|special|other|orbitals)?_?\d*_", "", base)
-        key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
-        if os.path.exists(f"Content/Popups/{key}.png") and key.lower() not in seen:
-            seen.add(key.lower())
-            kind = "Popup" if ("/ui/" in low or "giantbook" in low or "portrait" in low) else ("Costume" if "/costumes/" in low else "Item")
-            label = re.sub(r"([a-z])([A-Z])", r"\1 \2", key)
-            effects_manifest.append((pack_tag, kind, key, label))
+        if not any(k in low for k in ("poop", "rainbow", "giantbook", "portrait", "/ui/", "/items/", "/costumes/")):
+            continue
 
-entries_cs = ",\n            ".join(
-    f'new SpriteEntry("{pack}", "{cat}", "{key}", "{label}", {fc})'
-    for pack, cat, key, label, fc in manifest
-)
-effects_cs = ",\n            ".join(
-    f'new EffectEntry("{pack}", "{kind}", "{key}", "{label}")'
-    for pack, kind, key, label in effects_manifest
-)
+        base = os.path.splitext(os.path.basename(png))[0]
+        clean = re.sub(r"^(familiar|costume|character|boss|monster|collectibles|trinkets|portrait|giantbook|grid)_?\d*_", "", base)
+        key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
+        if not key or key[0].isdigit() or len(key) < 3 or key.lower() in seen:
+            continue
+
+        try:
+            im = flood_clear_bg(Image.open(png))
+        except Exception:
+            continue
+        bbox = im.getbbox()
+        if not bbox:
+            continue
+        crop = im.crop(bbox)
+        if "poop" in low and crop.width >= 64 and crop.height >= 64:
+            crop = crop.crop((0, 0, min(64, crop.width), min(64, crop.height)))
+            if crop.getbbox(): crop = crop.crop(crop.getbbox())
+
+        crop.thumbnail((260, 260), Image.NEAREST)
+        crop.save(f"Content/Popups/{key}.png")
+        seen.add(key.lower())
+        kind = "Popup" if any(k in low for k in ("poop", "rainbow", "giantbook", "portrait", "/ui/")) else ("Costume" if "/costumes/" in low else "Item")
+        label = re.sub(r"([a-z])([A-Z])", r"\1 \2", key)
+        effects_manifest.append((pack_tag, kind, key, label))
+
+entries_cs = ",\n            ".join(f'new SpriteEntry("{p}", "{c}", "{k}", "{l}", {fc})' for p, c, k, l, fc in manifest)
+effects_cs = ",\n            ".join(f'new EffectEntry("{p}", "{k}", "{key}", "{l}")' for p, k, key, l in effects_manifest)
 
 open("Content/UI/SpriteRegistry.cs", "w").write(f"""namespace IsaacCustomPets
 {{
@@ -251,4 +264,4 @@ open("Content/UI/SpriteRegistry.cs", "w").write(f"""namespace IsaacCustomPets
     }}
 }}
 """)
-print(f"Box 2 Done: Compiled {len(manifest)} REAL .anm2 animated characters/pets/bosses!")
+print(f"Box 2 Done: Compiled {len(manifest)} REAL .anm2 animated units + {len(effects_manifest)} Rainbow Poop/Item popups!")
