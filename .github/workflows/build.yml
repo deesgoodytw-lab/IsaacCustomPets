@@ -1,4 +1,4 @@
-name: Build tModLoader Mod
+name: Build Official Signed tModLoader Mod
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -8,21 +8,29 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Download tModLoader DLLs & Build Mod
+      - name: Download tModLoader & Symlink Native Libraries
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          pip install -q pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-2.0-0 libopenal1
           mkdir -p tml
           gh release download -R tModLoader/tModLoader -p "tModLoader.zip" -D tml
           unzip -q tml/tModLoader.zip -d tml
           find tml/Libraries -name "*.dll" -exec cp -n {} tml/ \;
-          dotnet build IsaacCustomPets.csproj -c Release -p:tModLoaderPath="$(pwd)/tml" -p:tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
-          python3 pack_tmod.py
+          find tml/Libraries -name "*.so*" -exec cp -n {} tml/ \;
+          cd tml && for f in *.so.*; do base="${f%%.so.*}.so"; [ ! -e "$base" ] && ln -s "$f" "$base"; done
+      - name: Compile Genuine .tmod via tModLoader.dll
+        run: |
+          SRC="$HOME/.local/share/Terraria/tModLoader/ModSources/IsaacCustomPets"
+          mkdir -p "$SRC"
+          cp -r Content build.txt description.txt IsaacCustomPets.csproj "$SRC/"
+          export tModLoaderPath="$(pwd)/tml"
+          export tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
+          export LD_LIBRARY_PATH="$(pwd)/tml:${LD_LIBRARY_PATH}"
+          export SDL_VIDEODRIVER=dummy
+          dotnet build "$SRC/IsaacCustomPets.csproj" -c Release -p:tModLoaderPath="$(pwd)/tml" -p:tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
+          dotnet tml/tModLoader.dll -server -build "$SRC" -eac "$SRC/IsaacCustomPets.csproj" -nosteam
       - uses: actions/upload-artifact@v4
         with:
           name: isaac-custom-pets-tmod
-          path: IsaacCustomPets.tmod
+          path: ~/.local/share/Terraria/tModLoader/Mods/IsaacCustomPets.tmod
