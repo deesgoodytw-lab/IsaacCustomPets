@@ -9,16 +9,18 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Download tModLoader Headless
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p tml
-          URL=$(curl -s https://github.com | grep browser_download_url | grep Linux | cut -d '"' -f 4 | head -n 1)
-          curl -L "$URL" -o tml.zip
-          unzip -q tml.zip -d tml
+          gh release download -R tModLoader/tModLoader -p "tModLoader.zip" -D tml
+          unzip -q tml/tModLoader.zip -d tml
       - name: Compile IsaacCustomPets.tmod
         run: |
           mkdir -p "$HOME/.local/share/Terraria/tModLoader/ModSources/IsaacCustomPets"
           cp -r Content build.txt description.txt IsaacCustomPets.csproj "$HOME/.local/share/Terraria/tModLoader/ModSources/IsaacCustomPets/"
-          chmod +x tml/start-tModLoaderServer.sh tml/LaunchUtils/ScriptCaller.sh || true
+          export tModLoaderPath="$(pwd)/tml"
+          export tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
           dotnet tml/tModLoader.dll -build "$HOME/.local/share/Terraria/tModLoader/ModSources/IsaacCustomPets" -eac "$HOME/.local/share/Terraria/tModLoader/ModSources/IsaacCustomPets/IsaacCustomPets.csproj"
       - uses: actions/upload-artifact@v4
         with:
