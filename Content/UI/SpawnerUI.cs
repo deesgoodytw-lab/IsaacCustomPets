@@ -409,7 +409,6 @@ namespace IsaacCustomPets
                             Main.spriteBatch.Draw(popTex, new Vector2(Main.screenWidth * 0.5f - popTex.Width * 0.5f, 80f), Color.White * Math.Min(1f, popupTimer / 30f));
                         }
                     }
-cat << 'EOF' >> Content/UI/SpawnerUI.cs
                         if (SpawnerInterface?.CurrentState != null)
                             SpawnerInterface.Draw(Main.spriteBatch, new GameTime());
                         return true;
