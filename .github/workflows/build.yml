@@ -8,10 +8,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Download tModLoader Headless
+      - name: Install SDL2 & Download tModLoader Headless
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-2.0-0
           mkdir -p tml
           gh release download -R tModLoader/tModLoader -p "tModLoader.zip" -D tml
           unzip -q tml/tModLoader.zip -d tml
@@ -23,8 +24,10 @@ jobs:
           cp -r Content build.txt description.txt IsaacCustomPets.csproj "$SRC/"
           export tModLoaderPath="$(pwd)/tml"
           export tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
+          export LD_LIBRARY_PATH="$(pwd)/tml/Libraries/Native/Linux:${LD_LIBRARY_PATH}"
+          export SDL_VIDEODRIVER=dummy
           dotnet build "$SRC/IsaacCustomPets.csproj" -c Release -p:tModLoaderPath="$(pwd)/tml" -p:tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
-          dotnet tml/tModLoader.dll -build "$SRC" -eac "$SRC/IsaacCustomPets.csproj" -nosteam
+          dotnet tml/tModLoader.dll -server -build "$SRC" -eac "$SRC/IsaacCustomPets.csproj" -nosteam
       - uses: actions/upload-artifact@v4
         with:
           name: isaac-custom-pets-tmod
