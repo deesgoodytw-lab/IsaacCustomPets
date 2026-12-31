@@ -1,4 +1,4 @@
-import glob, os, re
+import os, re
 import xml.etree.ElementTree as ET
 from collections import deque
 from PIL import Image
@@ -29,34 +29,34 @@ def flood_clear_bg(im):
     return im
 
 def extract_real_character_sheet_frames(im):
-    # Standard Isaac player.anm2 sprite sheet layout (e.g. 512x512 -> 64x64 cells, 256x256 -> 32x32 cells):
-    # Row 0: Heads (Col 0=Down, Col 1=DownShoot, Col 2=Right, Col 3=RightShoot, Col 4=Up)
-    # Row 2: WalkDown bodies (Cols 0..7)
-    # Row 3: WalkRight bodies (Cols 0..7)
     w, h = im.size
-    if w < 128 or h < 128 or w != h:
+    if w < 128 or h < 128:
         return []
-    cell = w // 8
-    head_side = im.crop((cell * 2, 0, cell * 3, cell))
-    head_shoot = im.crop((cell * 3, 0, cell * 4, cell))
+    cell = w // 8 if w >= 256 else (w // 4 if w >= 128 else 32)
+    if cell < 16 or h < cell * 2:
+        return []
+    cols = max(1, w // cell)
+    rows = max(1, h // cell)
+
     head_front = im.crop((0, 0, cell, cell))
+    head_side  = im.crop((cell * min(2, cols - 1), 0, cell * (min(2, cols - 1) + 1), cell))
+    head_shoot = im.crop((cell * min(3, cols - 1), 0, cell * (min(3, cols - 1) + 1), cell))
     if not head_side.getbbox(): head_side = head_front
     if not head_shoot.getbbox(): head_shoot = head_side
 
+    body_row = 3 if rows >= 4 else (2 if rows >= 3 else 1)
     frames = []
-    # Grab 6 real side-walk body frames from Row 3 (Cols 0..5) + real Head!
-    for col in range(6):
-        body = im.crop((col * cell, cell * 3, (col + 1) * cell, cell * 4))
-        if not body.getbbox():
-            body = im.crop((col * cell, cell * 2, (col + 1) * cell, cell * 3))
+    for col in range(min(6, cols)):
+        body = im.crop((col * cell, cell * body_row, (col + 1) * cell, cell * (body_row + 1)))
+        if not body.getbbox() and body_row > 1:
+            body = im.crop((col * cell, cell * (body_row - 1), (col + 1) * cell, cell * body_row))
         if not body.getbbox() and not head_side.getbbox():
             continue
         comp = Image.new("RGBA", (cell, int(cell * 1.45)), (0, 0, 0, 0))
         if body.getbbox():
             comp.paste(body, (0, int(cell * 0.42)), body)
-        h_use = head_shoot if col == 5 else head_side
+        h_use = head_shoot if col == min(5, cols - 1) else head_side
         if h_use.getbbox():
-            # Subtle 1px head bob on walk frames 1, 2, 4
             bob = -1 if col in (1, 2, 4) else 0
             comp.paste(h_use, (0, bob), h_use)
         if comp.getbbox():
@@ -66,12 +66,9 @@ def extract_real_character_sheet_frames(im):
     return frames
 
 def resolve_spritesheet(mod_path, rel_path):
-    rel_clean = rel_path.replace("\\", "/").lstrip("./")
-    for sub in ("resources", "resources-dlc3", ""):
-        c = os.path.join(mod_path, sub, rel_clean) if sub else os.path.join(mod_path, rel_clean)
-        if os.path.exists(c):
-            return c
-    target = os.path.basename(rel_clean).lower()
+    target = os.path.basename(rel_path.replace("\\", "/")).lower()
+    if not target:
+        return None
     for root, _, files in os.walk(mod_path):
         for f in files:
             if f.lower() == target:
@@ -138,84 +135,131 @@ def render_anm2_frames(anm2_path, mod_path):
                 if crop.width > 88 or crop.height > 88: crop.thumbnail((88, 88), Image.NEAREST)
                 frames_out.append(crop)
     return frames_out
+
+def extract_png_sheet_frames(im):
+    w, h = im.size
+    if w < 24 or h < 24:
+        return []
+    # Detect standard Isaac sprite cell width (32, 48, 64, 80, 96, 128)
+    cw, ch = w, h
+    for cand in (32, 48, 64, 80, 96, 128):
+        if w % cand == 0 and h % cand == 0 and (w // cand) <= 16 and (h // cand) <= 16:
+            cw, ch = cand, cand
+            break
+    if cw == w and w > 64:
+        cw = w // max(1, round(w / 64))
+    if ch == h and h > 64:
+        ch = h // max(1, round(h / 64))
+
+    cols = max(1, w // cw)
+    frames = []
+    # Grab up to 4 real sequential animation frames across the main row
+    for c in range(min(4, cols)):
+        cell = im.crop((c * cw, 0, min(w, (c + 1) * cw), min(h, ch)))
+        bbox = cell.getbbox()
+        if bbox:
+            crop = cell.crop(bbox)
+            if crop.width >= 20 and crop.height >= 20:
+                if crop.width > 84 or crop.height > 84:
+                    crop.thumbnail((84, 84), Image.NEAREST)
+                frames.append(crop)
+    return frames
+
 seen = set()
 manifest = []
 effects_manifest = []
 
-for mod_path in sorted(glob.glob(f"{mods_root}/*")):
-    if not os.path.isdir(mod_path): continue
-    mod_folder = os.path.basename(mod_path)
-    if mod_folder in skip_mods: continue
-    pack_tag = re.sub(r"[^a-zA-Z0-9]+", " ", mod_folder).strip()[:16] or "Pack"
+if not os.path.exists(mods_root):
+    print("WARNING: mods_root not found at", mods_root)
+else:
+    for mod_folder in sorted(os.listdir(mods_root)):
+        mod_path = os.path.join(mods_root, mod_folder)
+        if not os.path.isdir(mod_path) or mod_folder in skip_mods:
+            continue
+        pack_tag = re.sub(r"[^a-zA-Z0-9]+", " ", mod_folder).strip()[:16] or "Pack"
 
-    # 1. Characters (real player.anm2 WalkRight row 3 + Head row 0 frames)
-    for png in sorted(glob.glob(f"{mod_path}/**/characters/*.png", recursive=True)):
-        low = png.lower()
-        if "/gfx/" not in low or "/costumes/" in low: continue
-        base = os.path.splitext(os.path.basename(png))[0]
-        clean = re.sub(r"^(character)_?\d*_", "", base)
-        key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
-        if not key or key[0].isdigit() or len(key) < 3: continue
-        if key.lower() in seen: key = "".join(w[0].upper() for w in pack_tag.split() if w) + key
-        if key.lower() in seen: continue
-        try: im = flood_clear_bg(Image.open(png))
-        except Exception: continue
-        frames = extract_real_character_sheet_frames(im)
-        if not frames: continue
-        seen.add(key.lower())
-        mw, mh = max(f.width for f in frames), max(f.height for f in frames)
-        for idx, fr in enumerate(frames):
-            pad = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
-            pad.paste(fr, ((mw - fr.width)//2, mh - fr.height), fr)
-            pad.save(f"Content/Entities/{key}_{idx}.png")
-        manifest.append((pack_tag, "Characters", key, re.sub(r"([a-z])([A-Z])", r"\1 \2", key), len(frames)))
+        for root, _, files in os.walk(mod_path):
+            low_root = root.replace("\\", "/").lower()
+            for fname in sorted(files):
+                low_name = fname.lower()
+                full_path = os.path.join(root, fname)
+                base = os.path.splitext(fname)[0]
+                clean = re.sub(r"^(familiar|costume|character|boss|monster|collectibles|trinkets|portrait|giantbook|grid)_(shooters|spawners|special|other|orbitals)?_?\d*_", "", base, flags=re.I)
+                key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
+                if not key or key[0].isdigit() or len(key) < 3:
+                    continue
 
-    # 2. Real .anm2 files for Pets, Bosses, Enemies
-    for anm2 in sorted(glob.glob(f"{mod_path}/**/*.anm2", recursive=True)):
-        low = anm2.lower()
-        if "/gfx/" not in low: continue
-        if "/familiar/" in low: cat = "Pets"
-        elif "/bosses/" in low: cat = "Bosses"
-        elif "/monsters/" in low: cat = "Enemies"
-        else: continue
-        base = os.path.splitext(os.path.basename(anm2))[0]
-        clean = re.sub(r"^(familiar|boss|monster)_(shooters|spawners|special|other|orbitals)?_?\d*_", "", base)
-        key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
-        if not key or key[0].isdigit() or len(key) < 3: continue
-        if key.lower() in seen: key = "".join(w[0].upper() for w in pack_tag.split() if w) + key
-        if key.lower() in seen: continue
-        frames = render_anm2_frames(anm2, mod_path)
-        if not frames: continue
-        seen.add(key.lower())
-        mw, mh = max(f.width for f in frames), max(f.height for f in frames)
-        for idx, fr in enumerate(frames):
-            pad = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
-            pad.paste(fr, ((mw - fr.width)//2, mh - fr.height), fr)
-            pad.save(f"Content/Entities/{key}_{idx}.png")
-        manifest.append((pack_tag, cat, key, re.sub(r"([a-z])([A-Z])", r"\1 \2", key), len(frames)))
+                # 1. Real .anm2 animations (Pets, Bosses, Enemies, Characters)
+                if low_name.endswith(".anm2"):
+                    if "familiar" in low_root: cat = "Pets"
+                    elif "boss" in low_root: cat = "Bosses"
+                    elif "monster" in low_root: cat = "Enemies"
+                    elif "character" in low_root and "costume" not in low_root: cat = "Characters"
+                    else: continue
 
-    # 3. Rainbow Poop, Giantbooks, Items & Costumes
-    for png in sorted(glob.glob(f"{mod_path}/**/*.png", recursive=True)):
-        low = png.lower()
-        if "/gfx/" not in low: continue
-        if not any(k in low for k in ("poop", "rainbow", "giantbook", "portrait", "/ui/", "/items/", "/costumes/")): continue
-        base = os.path.splitext(os.path.basename(png))[0]
-        clean = re.sub(r"^(familiar|costume|character|boss|monster|collectibles|trinkets|portrait|giantbook|grid)_?\d*_", "", base)
-        key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
-        if not key or key[0].isdigit() or len(key) < 3 or key.lower() in seen: continue
-        try: im = flood_clear_bg(Image.open(png))
-        except Exception: continue
-        bbox = im.getbbox()
-        if not bbox: continue
-        crop = im.crop(bbox)
-        if "poop" in low and crop.width >= 64 and crop.height >= 64:
-            crop = crop.crop((0, 0, min(64, crop.width), min(64, crop.height)))
-            if crop.getbbox(): crop = crop.crop(crop.getbbox())
-        crop.thumbnail((260, 260), Image.NEAREST)
-        crop.save(f"Content/Popups/{key}.png")
-        seen.add(key.lower())
-        kind = "Popup" if any(k in low for k in ("poop", "rainbow", "giantbook", "portrait", "/ui/")) else ("Costume" if "/costumes/" in low else "Item")
-        effects_manifest.append((pack_tag, kind, key, re.sub(r"([a-z])([A-Z])", r"\1 \2", key)))
+                    cand_key = key if key.lower() not in seen else ("".join(w[0].upper() for w in pack_tag.split() if w) + key)
+                    if cand_key.lower() in seen: continue
+                    frames = render_anm2_frames(full_path, mod_path)
+                    if not frames: continue
+                    seen.add(cand_key.lower())
+                    mw, mh = max(f.width for f in frames), max(f.height for f in frames)
+                    for idx, fr in enumerate(frames):
+                        pad = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
+                        pad.paste(fr, ((mw - fr.width)//2, mh - fr.height), fr)
+                        pad.save(f"Content/Entities/{cand_key}_{idx}.png")
+                    manifest.append((pack_tag, cat, cand_key, re.sub(r"([a-z])([A-Z])", r"\1 \2", cand_key), len(frames)))
+
+                # 2. PNG sheets (Character sheets + Rainbow Poop / Giantbooks / Items)
+                elif low_name.endswith(".png"):
+                    if ("character" in low_root or "character_" in low_name) and "costume" not in low_root and "costume" not in low_name:
+                        cand_key = key if key.lower() not in seen else ("".join(w[0].upper() for w in pack_tag.split() if w) + key)
+                        if cand_key.lower() in seen: continue
+                        try: im = flood_clear_bg(Image.open(full_path))
+                        except Exception: continue
+                        frames = extract_real_character_sheet_frames(im)
+                        if not frames: continue
+                        seen.add(cand_key.lower())
+                        mw, mh = max(f.width for f in frames), max(f.height for f in frames)
+                        for idx, fr in enumerate(frames):
+                            pad = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
+                            pad.paste(fr, ((mw - fr.width)//2, mh - fr.height), fr)
+                            pad.save(f"Content/Entities/{cand_key}_{idx}.png")
+                        manifest.append((pack_tag, "Characters", cand_key, re.sub(r"([a-z])([A-Z])", r"\1 \2", cand_key), len(frames)))
+
+                    elif any(f in low_root for f in ("familiar", "boss", "monster")) and "portrait" not in low_name:
+                        if "familiar" in low_root: cat = "Pets"
+                        elif "boss" in low_root: cat = "Bosses"
+                        else: cat = "Enemies"
+                        cand_key = key if key.lower() not in seen else ("".join(w[0].upper() for w in pack_tag.split() if w) + key)
+                        if cand_key.lower() in seen: continue
+                        try: im = flood_clear_bg(Image.open(full_path))
+                        except Exception: continue
+                        frames = extract_png_sheet_frames(im)
+                        if not frames: continue
+                        seen.add(cand_key.lower())
+                        mw, mh = max(f.width for f in frames), max(f.height for f in frames)
+                        for idx, fr in enumerate(frames):
+                            pad = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
+                            pad.paste(fr, ((mw - fr.width)//2, mh - fr.height), fr)
+                            pad.save(f"Content/Entities/{cand_key}_{idx}.png")
+                        manifest.append((pack_tag, cat, cand_key, re.sub(r"([a-z])([A-Z])", r"\1 \2", cand_key), len(frames)))
+
+                    elif any(k in low_root or k in low_name for k in ("poop", "rainbow", "giantbook", "portrait", "/ui", "/items", "/costumes")):
+                        cand_key = key if key.lower() not in seen else ("".join(w[0].upper() for w in pack_tag.split() if w) + key)
+                        if cand_key.lower() in seen: continue
+                        try: im = flood_clear_bg(Image.open(full_path))
+                        except Exception: continue
+                        bbox = im.getbbox()
+                        if not bbox: continue
+                        crop = im.crop(bbox)
+                        if "poop" in low_name and crop.width >= 64 and crop.height >= 64:
+                            crop = crop.crop((0, 0, min(64, crop.width), min(64, crop.height)))
+                            if crop.getbbox(): crop = crop.crop(crop.getbbox())
+                        crop.thumbnail((260, 260), Image.NEAREST)
+                        crop.save(f"Content/Popups/{cand_key}.png")
+                        seen.add(cand_key.lower())
+                        kind = "Popup" if any(k in low_root or k in low_name for k in ("poop", "rainbow", "giantbook", "portrait", "/ui")) else ("Costume" if "costume" in low_root else "Item")
+                        effects_manifest.append((pack_tag, kind, cand_key, re.sub(r"([a-z])([A-Z])", r"\1 \2", cand_key)))
 
 entries_cs = ",\n            ".join(f'new SpriteEntry("{p}", "{c}", "{k}", "{l}", {fc})' for p, c, k, l, fc in manifest)
 effects_cs = ",\n            ".join(f'new EffectEntry("{p}", "{k}", "{key}", "{l}")' for p, k, key, l in effects_manifest)
