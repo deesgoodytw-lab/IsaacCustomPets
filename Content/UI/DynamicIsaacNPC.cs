@@ -70,8 +70,7 @@ namespace IsaacCustomPets
         {
             if (player.whoAmI == Main.myPlayer && !string.IsNullOrEmpty(EffectKey))
             {
-                if (IsPopup)
-                    ModContent.GetInstance<SpawnerUISystem>().TriggerPopup(EffectKey);
+                ModContent.GetInstance<SpawnerUISystem>().TriggerPopup(EffectKey);
                 for (int i = 0; i < Main.maxNPCs; i++)
                     if (Main.npc[i].active && Main.npc[i].ModNPC is DynamicIsaacNPC dyn)
                         dyn.OverlayKey = EffectKey;
