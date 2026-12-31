@@ -1,0 +1,3 @@
+displayName = Isaac Custom Pets Pack
+author = DeesGoody
+version = 1.0
