@@ -3,7 +3,6 @@ using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
 using System;
 using Terraria;
-using Terraria.Audio;
 using Terraria.ID;
 using Terraria.ModLoader;
 
@@ -43,11 +42,12 @@ namespace IsaacCustomPets
 
         public string SpriteKey = "";
         public int ChosenFrame = 0;
+        public int TotalFrames = 1;
 
         public override void SetDefaults()
         {
-            NPC.width = 40;
-            NPC.height = 40;
+            NPC.width = 42;
+            NPC.height = 48;
             NPC.damage = 20;
             NPC.defense = 10;
             NPC.lifeMax = 500;
@@ -62,6 +62,12 @@ namespace IsaacCustomPets
             SpriteKey = key;
             ChosenFrame = frame;
             NPC.ai[0] = mode;
+
+            int count = 1;
+            while (count < 8 && ModContent.HasAsset($"IsaacCustomPets/Content/Entities/{key}_{count}"))
+                count++;
+            TotalFrames = count;
+
             if (mode == 0)
             {
                 NPC.friendly = true;
@@ -106,6 +112,15 @@ namespace IsaacCustomPets
 
         public override void AI()
         {
+            // Smooth live frame animation + subtle movement lean
+            NPC.frameCounter++;
+            if (NPC.frameCounter >= 9)
+            {
+                NPC.frameCounter = 0;
+                if (TotalFrames > 1)
+                    ChosenFrame = (ChosenFrame + 1) % TotalFrames;
+            }
+
             if (NPC.ai[0] == 0)
             {
                 Player p = Main.player[Player.FindClosest(NPC.position, NPC.width, NPC.height)];
@@ -124,28 +139,30 @@ namespace IsaacCustomPets
                         {
                             Vector2 away = NPC.Center - other.Center;
                             float dist = away.Length();
-                            if (dist < 64f)
+                            if (dist < 68f)
                             {
                                 Vector2 pushDir = dist > 0.1f ? away / dist : new Vector2((NPC.whoAmI % 2 == 0 ? 1 : -1), -0.5f);
-                                separation += pushDir * (64f - dist) * 0.4f;
+                                separation += pushDir * (68f - dist) * 0.42f;
                             }
                         }
                     }
                 }
 
-                float spreadX = (-56f - (myIndex * 38f)) * p.direction;
-                float waveY = -40f + (float)Math.Sin(Main.GameUpdateCount * 0.08f + myIndex * 1.4f) * 10f;
+                float spreadX = (-58f - (myIndex * 42f)) * p.direction;
+                float waveY = -42f + (float)Math.Sin(Main.GameUpdateCount * 0.08f + myIndex * 1.4f) * 11f;
                 Vector2 target = p.Center + new Vector2(spreadX, waveY);
                 Vector2 diff = target - NPC.Center;
                 if (diff.Length() > 1400f) NPC.Center = target;
 
                 NPC.velocity = Vector2.Lerp(NPC.velocity, diff * 0.09f + separation, 0.2f);
                 NPC.spriteDirection = (p.Center.X - NPC.Center.X) >= 0 ? 1 : -1;
+                NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.03f, -0.25f, 0.25f);
                 Lighting.AddLight(NPC.Center, 0.8f, 0.5f, 0.9f);
             }
             else
             {
                 NPC.spriteDirection = NPC.velocity.X >= 0 ? 1 : -1;
+                NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.02f, -0.18f, 0.18f);
             }
         }
 

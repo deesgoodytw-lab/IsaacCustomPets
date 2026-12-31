@@ -1,11 +1,91 @@
 import glob, os, re
+from collections import deque
 from PIL import Image
 
 mods_root = "/sdcard/Android/media/com.tboi.rebirth/mods"
 skip_mods = {"everything", "PetsAndRunes", "GodBuffsMod"}
 
+def flood_clear_bg(im):
+    im = im.convert("RGBA")
+    w, h = im.size
+    px = im.load()
+    # Check if corners have solid non-transparent background (e.g. white #FFFFFF or magenta)
+    visited = set()
+    q = deque()
+    for sx, sy in [(0,0), (w-1,0), (0,h-1), (w-1,h-1)]:
+        r, g, b, a = px[sx, sy]
+        if a > 200 and (r > 235 and g > 235 and b > 235):
+            q.append((sx, sy))
+            visited.add((sx, sy))
+    while q:
+        x, y = q.popleft()
+        px[x, y] = (0, 0, 0, 0)
+        for nx, ny in ((x+1,y), (x-1,y), (x,y+1), (x,y-1)):
+            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in visited:
+                r, g, b, a = px[nx, ny]
+                if a > 200 and r > 235 and g > 235 and b > 235:
+                    visited.add((nx, ny))
+                    q.append((nx, ny))
+    return im
+
+def extract_frames(im, is_char):
+    w, h = im.size
+    # Standard Isaac character sheet (512x512 or 256x256): top half = heads, bottom half = bodies!
+    if is_char and w >= 128 and h >= 128 and w == h:
+        cell = w // 8
+        frames = []
+        for col in range(min(4, w // cell)):
+            head = im.crop((col * cell, 0, (col + 1) * cell, cell))
+            body = im.crop((col * cell, cell * 2, (col + 1) * cell, cell * 3))
+            if not head.getbbox() and not body.getbbox():
+                continue
+            comp = Image.new("RGBA", (cell, int(cell * 1.45)), (0, 0, 0, 0))
+            if body.getbbox():
+                comp.paste(body, (0, int(cell * 0.42)), body)
+            if head.getbbox():
+                comp.paste(head, (0, 0), head)
+            bbox = comp.getbbox()
+            if bbox:
+                c = comp.crop(bbox)
+                canvas = Image.new("RGBA", (max(48, c.width + 6), max(48, c.height + 6)), (0, 0, 0, 0))
+                canvas.paste(c, ((canvas.width - c.width)//2, (canvas.height - c.height)//2))
+                frames.append(canvas)
+        if frames:
+            return frames
+
+    # General sprite sheet: detect cell size cleanly (32, 48, 64, 80, 96, 128)
+    fw, fh = w, h
+    for cand in (32, 48, 64, 80, 96, 128):
+        if w % cand == 0 and h % cand == 0 and (w // cand) <= 12 and (h // cand) <= 12:
+            fw, fh = cand, cand
+            break
+    if fw == w and w > 96:
+        fw = w // max(1, round(w / 64))
+    if fh == h and h > 96:
+        fh = h // max(1, round(h / 64))
+
+    frames = []
+    cols, rows = max(1, w // fw), max(1, h // fh)
+    for r in range(rows):
+        for c in range(cols):
+            if len(frames) >= 6:
+                break
+            cell = im.crop((c*fw, r*fh, min((c+1)*fw, w), min((r+1)*fh, h)))
+            bbox = cell.getbbox()
+            if bbox:
+                cropped = cell.crop(bbox)
+                # Scale down oversized sprites cleanly so they fit Terraria character proportions
+                if cropped.width > 96 or cropped.height > 96:
+                    cropped.thumbnail((84, 84), Image.NEAREST)
+                canvas = Image.new("RGBA", (max(48, cropped.width + 6), max(48, cropped.height + 6)), (0, 0, 0, 0))
+                canvas.paste(cropped, ((canvas.width - cropped.width)//2, (canvas.height - cropped.height)//2))
+                frames.append(canvas)
+        if len(frames) >= 6:
+            break
+    return frames
+
 seen = set()
-manifest = [] # (pack, category, key, label, frames)
+manifest = []
 
 for mod_path in sorted(glob.glob(f"{mods_root}/*")):
     if not os.path.isdir(mod_path):
@@ -19,10 +99,12 @@ for mod_path in sorted(glob.glob(f"{mods_root}/*")):
         low = png.lower()
         if "/gfx/" not in low:
             continue
+        is_char = False
         if "/familiar/" in low:
             cat = "Pets"
-        elif "/characters/" in low:
+        elif "/characters/" in low and "/costumes/" not in low:
             cat = "Characters"
+            is_char = True
         elif "/bosses/" in low:
             cat = "Bosses"
         elif "/monsters/" in low:
@@ -35,38 +117,19 @@ for mod_path in sorted(glob.glob(f"{mods_root}/*")):
         key = "".join(w.capitalize() for w in re.split(r"[^a-zA-Z0-9]+", clean) if w)
         if not key or key[0].isdigit() or len(key) < 3:
             continue
-        # Allow same character name from different skin packs by prefixing pack initials if duplicate
         if key in seen:
             key = "".join(w[0].upper() for w in pack_tag.split() if w) + key
-        if key in seen:
+        if key.lower() in seen:
             continue
         seen.add(key)
+        seen.add(key.lower())
 
         try:
-            im = Image.open(png).convert("RGBA")
+            im = flood_clear_bg(Image.open(png))
         except Exception:
             continue
 
-        w, h = im.size
-        fw = 64 if (w >= 64 and w % 64 == 0 and h % 64 == 0 and w <= 512) else (32 if w >= 32 else w)
-        fh = 64 if (h >= 64 and w % 64 == 0 and h % 64 == 0 and h <= 512) else (32 if h >= 32 else h)
-
-        frames = []
-        cols, rows = max(1, w // fw), max(1, h // fh)
-        for r in range(rows):
-            for c in range(cols):
-                if len(frames) >= 8:
-                    break
-                cell = im.crop((c*fw, r*fh, min((c+1)*fw, w), min((r+1)*fh, h)))
-                bbox = cell.getbbox()
-                if bbox:
-                    cropped = cell.crop(bbox)
-                    canvas = Image.new("RGBA", (max(44, cropped.width + 4), max(44, cropped.height + 4)), (0, 0, 0, 0))
-                    canvas.paste(cropped, ((canvas.width - cropped.width)//2, (canvas.height - cropped.height)//2))
-                    frames.append(canvas)
-            if len(frames) >= 8:
-                break
-
+        frames = extract_frames(im, is_char)
         if not frames:
             continue
 
@@ -75,13 +138,6 @@ for mod_path in sorted(glob.glob(f"{mods_root}/*")):
 
         label = re.sub(r"([a-z])([A-Z])", r"\1 \2", key)
         manifest.append((pack_tag, cat, key, label, len(frames)))
-
-icon = Image.new("RGBA", (32, 32), (35, 20, 55, 255))
-for x in range(2, 30):
-    for y in range(2, 30):
-        if x in (2, 29) or y in (2, 29):
-            icon.putpixel((x, y), (220, 120, 255, 255))
-icon.save("Content/UI/IsaacSpawnerTablet.png")
 
 entries_cs = ",\n            ".join(
     f'new SpriteEntry("{pack}", "{cat}", "{key}", "{label}", {fc})'
@@ -101,4 +157,4 @@ open("Content/UI/SpriteRegistry.cs", "w").write(f"""namespace IsaacCustomPets
     }}
 }}
 """)
-print(f"Box 1 Done: Packed {len(manifest)} sprites (Characters, Special Skins, Pets, Bosses, Enemies) from ALL mod packs!")
+print(f"Box 1 Done: Built {len(manifest)} full-body transparent animated characters/pets/bosses!")
