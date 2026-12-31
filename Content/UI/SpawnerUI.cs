@@ -530,3 +530,4 @@ namespace IsaacCustomPets
         }
     }
 }
+}
