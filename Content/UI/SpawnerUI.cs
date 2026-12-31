@@ -32,8 +32,13 @@ namespace IsaacCustomPets
         private UIPanel panel;
         private UIText selectedText;
         private UIText frameText;
+        private UIText pageText;
         private UIText searchLabel;
-        private UIList list;
+        private readonly List<UITextPanel<string>> rowButtons = new();
+        private readonly List<object> currentItems = new();
+
+        private const int PageSize = 8;
+        private int pageIndex = 0;
 
         private string activeCat = "All";
         private string searchQuery = "";
@@ -52,24 +57,24 @@ namespace IsaacCustomPets
             LoadLoadouts();
 
             panel = new UIPanel();
-            panel.Width.Set(470f, 0f);
-            panel.Height.Set(460f, 0f);
+            panel.Width.Set(780f, 0f);
+            panel.Height.Set(580f, 0f);
             panel.HAlign = 0.5f;
             panel.VAlign = 0.5f;
-            panel.BackgroundColor = new Color(22, 16, 36, 238);
+            panel.BackgroundColor = new Color(20, 14, 34, 245);
             Append(panel);
 
-            var titleText = new UIText("ISAAC SPAWNER & LOADOUTS", 1.05f);
-            titleText.Top.Set(4f, 0f);
+            var titleText = new UIText("ISAAC SPAWNER & LOADOUTS", 1.25f);
+            titleText.Top.Set(6f, 0f);
             titleText.HAlign = 0.5f;
             panel.Append(titleText);
 
             var searchBox = new UIPanel();
-            searchBox.Left.Set(8f, 0f);
-            searchBox.Top.Set(28f, 0f);
-            searchBox.Width.Set(360f, 0f);
-            searchBox.Height.Set(30f, 0f);
-            searchBox.BackgroundColor = new Color(40, 30, 62, 240);
+            searchBox.Left.Set(10f, 0f);
+            searchBox.Top.Set(38f, 0f);
+            searchBox.Width.Set(620f, 0f);
+            searchBox.Height.Set(42f, 0f);
+            searchBox.BackgroundColor = new Color(42, 32, 68, 245);
             searchBox.OnLeftClick += (_, _) =>
             {
                 typingSearch = true;
@@ -80,18 +85,21 @@ namespace IsaacCustomPets
             };
             panel.Append(searchBox);
 
-            searchLabel = new UIText("Tap to Search Sprites/Loadouts...", 0.78f);
-            searchLabel.Left.Set(6f, 0f);
-            searchLabel.Top.Set(-2f, 0f);
+            searchLabel = new UIText("Tap to Search Sprites / Packs / Loadouts...", 1.0f);
+            searchLabel.Left.Set(10f, 0f);
+            searchLabel.Top.Set(2f, 0f);
             searchBox.Append(searchLabel);
 
-            var clearSearch = new UITextPanel<string>("Clear", 0.72f);
-            clearSearch.Left.Set(374f, 0f);
-            clearSearch.Top.Set(26f, 0f);
+            var clearSearch = new UITextPanel<string>("Clear", 0.95f);
+            clearSearch.Left.Set(640f, 0f);
+            clearSearch.Top.Set(38f, 0f);
+            clearSearch.Width.Set(115f, 0f);
+            clearSearch.Height.Set(42f, 0f);
             clearSearch.OnLeftClick += (_, _) =>
             {
                 searchQuery = "";
                 typingSearch = false;
+                pageIndex = 0;
                 UpdateSearchLabel();
                 RebuildList();
                 SoundEngine.PlaySound(SoundID.MenuTick);
@@ -102,12 +110,15 @@ namespace IsaacCustomPets
             for (int i = 0; i < cats.Length; i++)
             {
                 string c = cats[i];
-                var btn = new UITextPanel<string>(c, 0.72f);
-                btn.Left.Set(4f + i * 74f, 0f);
-                btn.Top.Set(64f, 0f);
+                var btn = new UITextPanel<string>(c, 0.92f);
+                btn.Left.Set(10f + i * 125f, 0f);
+                btn.Top.Set(88f, 0f);
+                btn.Width.Set(118f, 0f);
+                btn.Height.Set(40f, 0f);
                 btn.OnLeftClick += (_, _) =>
                 {
                     activeCat = c;
+                    pageIndex = 0;
                     typingSearch = false;
                     typingLoadoutName = false;
                     RebuildList();
@@ -116,47 +127,49 @@ namespace IsaacCustomPets
                 panel.Append(btn);
             }
 
-            list = new UIList();
-            list.Left.Set(8f, 0f);
-            list.Top.Set(104f, 0f);
-            list.Width.Set(425f, 0f);
-            list.Height.Set(210f, 0f);
-            list.ListPadding = 4f;
-            panel.Append(list);
+            // 8 pre-created big row buttons (zero lag!)
+            for (int i = 0; i < PageSize; i++)
+            {
+                int slot = i;
+                var row = new UITextPanel<string>("", 0.95f);
+                row.Left.Set(10f, 0f);
+                row.Top.Set(136f + i * 36f, 0f);
+                row.Width.Set(745f, 0f);
+                row.Height.Set(33f, 0f);
+                row.OnLeftClick += (_, _) => OnRowClicked(slot);
+                panel.Append(row);
+                rowButtons.Add(row);
+            }
+            var prevPage = new UITextPanel<string>("< Prev Page", 0.9f);
+            prevPage.Left.Set(10f, 0f);
+            prevPage.Top.Set(430f, 0f);
+            prevPage.Width.Set(155f, 0f);
+            prevPage.Height.Set(38f, 0f);
+            prevPage.OnLeftClick += (_, _) => { if (pageIndex > 0) { pageIndex--; RenderPage(); SoundEngine.PlaySound(SoundID.MenuTick); } };
+            panel.Append(prevPage);
 
-            var scrollbar = new UIScrollbar();
-            scrollbar.Left.Set(436f, 0f);
-            scrollbar.Top.Set(104f, 0f);
-            scrollbar.Height.Set(210f, 0f);
-            panel.Append(scrollbar);
-            list.SetScrollbar(scrollbar);
+            pageText = new UIText("Page 1 / 1", 1.0f);
+            pageText.Left.Set(180f, 0f);
+            pageText.Top.Set(438f, 0f);
+            panel.Append(pageText);
 
-            selected = SpriteRegistry.All.FirstOrDefault();
-            selectedText = new UIText(selected != null ? $"Selected: {selected.Label}" : "No Sprites", 0.85f);
-            selectedText.Left.Set(10f, 0f);
-            selectedText.Top.Set(320f, 0f);
-            panel.Append(selectedText);
+            var nextPage = new UITextPanel<string>("Next Page >", 0.9f);
+            nextPage.Left.Set(340f, 0f);
+            nextPage.Top.Set(430f, 0f);
+            nextPage.Width.Set(155f, 0f);
+            nextPage.Height.Set(38f, 0f);
+            nextPage.OnLeftClick += (_, _) =>
+            {
+                int maxPage = Math.Max(0, (currentItems.Count - 1) / PageSize);
+                if (pageIndex < maxPage) { pageIndex++; RenderPage(); SoundEngine.PlaySound(SoundID.MenuTick); }
+            };
+            panel.Append(nextPage);
 
-            var prevBtn = new UITextPanel<string>("< Pose", 0.75f);
-            prevBtn.Left.Set(10f, 0f);
-            prevBtn.Top.Set(346f, 0f);
-            prevBtn.OnLeftClick += (_, _) => ChangeFrame(-1);
-            panel.Append(prevBtn);
-
-            frameText = new UIText("Pose: 1 / 1", 0.8f);
-            frameText.Left.Set(90f, 0f);
-            frameText.Top.Set(352f, 0f);
-            panel.Append(frameText);
-
-            var nextBtn = new UITextPanel<string>("Pose >", 0.75f);
-            nextBtn.Left.Set(180f, 0f);
-            nextBtn.Top.Set(346f, 0f);
-            nextBtn.OnLeftClick += (_, _) => ChangeFrame(1);
-            panel.Append(nextBtn);
-
-            var saveLoadoutBtn = new UITextPanel<string>("Save Squad As...", 0.75f);
-            saveLoadoutBtn.Left.Set(270f, 0f);
-            saveLoadoutBtn.Top.Set(346f, 0f);
+            var saveLoadoutBtn = new UITextPanel<string>("Save Squad As...", 0.9f);
+            saveLoadoutBtn.Left.Set(520f, 0f);
+            saveLoadoutBtn.Top.Set(430f, 0f);
+            saveLoadoutBtn.Width.Set(235f, 0f);
+            saveLoadoutBtn.Height.Set(38f, 0f);
             saveLoadoutBtn.OnLeftClick += (_, _) =>
             {
                 typingLoadoutName = true;
@@ -167,49 +180,84 @@ namespace IsaacCustomPets
                 SoundEngine.PlaySound(SoundID.MenuTick);
             };
             panel.Append(saveLoadoutBtn);
-            var btnPet = new UITextPanel<string>("+ Pet", 0.74f);
-            btnPet.Left.Set(6f, 0f);
-            btnPet.Top.Set(392f, 0f);
+
+            selected = SpriteRegistry.All.FirstOrDefault();
+            selectedText = new UIText(selected != null ? $"Selected: {selected.Label}" : "No Sprites", 1.0f);
+            selectedText.Left.Set(12f, 0f);
+            selectedText.Top.Set(476f, 0f);
+            panel.Append(selectedText);
+
+            var prevBtn = new UITextPanel<string>("< Pose", 0.9f);
+            prevBtn.Left.Set(430f, 0f);
+            prevBtn.Top.Set(472f, 0f);
+            prevBtn.Width.Set(105f, 0f);
+            prevBtn.Height.Set(36f, 0f);
+            prevBtn.OnLeftClick += (_, _) => ChangeFrame(-1);
+            panel.Append(prevBtn);
+
+            frameText = new UIText("Pose 1/1", 0.95f);
+            frameText.Left.Set(545f, 0f);
+            frameText.Top.Set(478f, 0f);
+            panel.Append(frameText);
+
+            var nextBtn = new UITextPanel<string>("Pose >", 0.9f);
+            nextBtn.Left.Set(650f, 0f);
+            nextBtn.Top.Set(472f, 0f);
+            nextBtn.Width.Set(105f, 0f);
+            nextBtn.Height.Set(36f, 0f);
+            nextBtn.OnLeftClick += (_, _) => ChangeFrame(1);
+            panel.Append(nextBtn);
+
+            var btnPet = new UITextPanel<string>("+ Pet", 0.95f);
+            btnPet.Left.Set(10f, 0f);
+            btnPet.Top.Set(516f, 0f);
+            btnPet.Width.Set(115f, 0f);
+            btnPet.Height.Set(44f, 0f);
             btnPet.OnLeftClick += (_, _) => SpawnAs(0);
             panel.Append(btnPet);
 
-            var btnFriend = new UITextPanel<string>("+ NPC", 0.74f);
-            btnFriend.Left.Set(70f, 0f);
-            btnFriend.Top.Set(392f, 0f);
+            var btnFriend = new UITextPanel<string>("+ NPC", 0.95f);
+            btnFriend.Left.Set(132f, 0f);
+            btnFriend.Top.Set(516f, 0f);
+            btnFriend.Width.Set(115f, 0f);
+            btnFriend.Height.Set(44f, 0f);
             btnFriend.OnLeftClick += (_, _) => SpawnAs(1);
             panel.Append(btnFriend);
 
-            var btnEnemy = new UITextPanel<string>("+ Enemy", 0.74f);
-            btnEnemy.Left.Set(136f, 0f);
-            btnEnemy.Top.Set(392f, 0f);
+            var btnEnemy = new UITextPanel<string>("+ Enemy", 0.95f);
+            btnEnemy.Left.Set(254f, 0f);
+            btnEnemy.Top.Set(516f, 0f);
+            btnEnemy.Width.Set(125f, 0f);
+            btnEnemy.Height.Set(44f, 0f);
             btnEnemy.OnLeftClick += (_, _) => SpawnAs(2);
             panel.Append(btnEnemy);
 
-            var btnBoss = new UITextPanel<string>("+ Boss", 0.74f);
-            btnBoss.Left.Set(216f, 0f);
-            btnBoss.Top.Set(392f, 0f);
+            var btnBoss = new UITextPanel<string>("+ Boss", 0.95f);
+            btnBoss.Left.Set(386f, 0f);
+            btnBoss.Top.Set(516f, 0f);
+            btnBoss.Width.Set(115f, 0f);
+            btnBoss.Height.Set(44f, 0f);
             btnBoss.OnLeftClick += (_, _) => SpawnAs(3);
             panel.Append(btnBoss);
 
-            var btnClear = new UITextPanel<string>("Despawn", 0.74f);
-            btnClear.Left.Set(288f, 0f);
-            btnClear.Top.Set(392f, 0f);
-            btnClear.OnLeftClick += (_, _) =>
-            {
-                DespawnAll();
-                SoundEngine.PlaySound(SoundID.MenuClose);
-            };
+            var btnClear = new UITextPanel<string>("Despawn", 0.95f);
+            btnClear.Left.Set(508f, 0f);
+            btnClear.Top.Set(516f, 0f);
+            btnClear.Width.Set(135f, 0f);
+            btnClear.Height.Set(44f, 0f);
+            btnClear.OnLeftClick += (_, _) => { DespawnAll(); SoundEngine.PlaySound(SoundID.MenuClose); };
             panel.Append(btnClear);
 
-            var btnClose = new UITextPanel<string>("X", 0.74f);
-            btnClose.Left.Set(374f, 0f);
-            btnClose.Top.Set(392f, 0f);
+            var btnClose = new UITextPanel<string>("Close", 0.95f);
+            btnClose.Left.Set(650f, 0f);
+            btnClose.Top.Set(516f, 0f);
+            btnClose.Width.Set(105f, 0f);
+            btnClose.Height.Set(44f, 0f);
             btnClose.OnLeftClick += (_, _) => ModContent.GetInstance<SpawnerUISystem>().HideUI();
             panel.Append(btnClose);
 
             RebuildList();
         }
-
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
@@ -222,14 +270,11 @@ namespace IsaacCustomPets
                 if (next != searchQuery)
                 {
                     searchQuery = next;
+                    pageIndex = 0;
                     UpdateSearchLabel();
                     RebuildList();
                 }
-                if (Main.keyState.IsKeyDown(Keys.Enter))
-                {
-                    typingSearch = false;
-                    UpdateSearchLabel();
-                }
+                if (Main.keyState.IsKeyDown(Keys.Enter)) { typingSearch = false; UpdateSearchLabel(); }
             }
             else if (typingLoadoutName)
             {
@@ -254,8 +299,9 @@ namespace IsaacCustomPets
         {
             if (typingSearch) searchLabel.SetText($"Search: {searchQuery}_");
             else if (!string.IsNullOrEmpty(searchQuery)) searchLabel.SetText($"Search: {searchQuery}");
-            else searchLabel.SetText("Tap to Search Sprites/Loadouts...");
+            else searchLabel.SetText("Tap to Search Sprites / Packs / Loadouts...");
         }
+
         private void SaveCurrentLoadout(string name)
         {
             var members = new List<LoadoutItem>();
@@ -271,7 +317,7 @@ namespace IsaacCustomPets
             loadouts.RemoveAll(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             loadouts.Add(new NamedLoadout { Name = name, Members = members });
             try { File.WriteAllText(SavePath, JsonSerializer.Serialize(loadouts)); } catch { }
-            selectedText.SetText($"Saved Loadout: {name} ({members.Count})");
+            selectedText.SetText($"Saved Squad: {name} ({members.Count})");
             if (activeCat == "Loadouts") RebuildList();
             SoundEngine.PlaySound(SoundID.Item4);
         }
@@ -295,56 +341,74 @@ namespace IsaacCustomPets
 
         private void RebuildList()
         {
-            list.Clear();
+            currentItems.Clear();
             string q = searchQuery.Trim();
 
             if (activeCat == "Loadouts")
             {
-                var filteredLoadouts = string.IsNullOrEmpty(q)
-                    ? loadouts
-                    : loadouts.Where(l => l.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
-
-                foreach (var ld in filteredLoadouts)
-                {
-                    var row = new UITextPanel<string>($"[Loadout] {ld.Name} ({ld.Members.Count} units) - Tap to Summon", 0.76f);
-                    row.Width.Set(415f, 0f);
-                    row.OnLeftClick += (_, _) =>
-                    {
-                        DespawnAll();
-                        Player p = Main.LocalPlayer;
-                        for (int k = 0; k < ld.Members.Count; k++)
-                        {
-                            var m = ld.Members[k];
-                            int idx = NPC.NewNPC(p.GetSource_ItemUse(p.HeldItem), (int)p.Center.X + (k + 1) * 52 * p.direction, (int)p.Center.Y - 25, ModContent.NPCType<DynamicIsaacNPC>());
-                            if (idx >= 0 && idx < Main.maxNPCs && Main.npc[idx].ModNPC is DynamicIsaacNPC dyn)
-                                dyn.Configure(m.Key, m.Frame, m.Mode);
-                        }
-                        selectedText.SetText($"Summoned Loadout: {ld.Name}");
-                        SoundEngine.PlaySound(SoundID.Item44);
-                    };
-                    list.Add(row);
-                }
-                return;
+                var filtered = string.IsNullOrEmpty(q) ? loadouts : loadouts.Where(l => l.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
+                currentItems.AddRange(filtered);
             }
-
-            var filtered = activeCat == "All" ? SpriteRegistry.All.AsEnumerable() : SpriteRegistry.All.Where(s => s.Category == activeCat);
-            if (!string.IsNullOrEmpty(q))
-                filtered = filtered.Where(s => s.Label.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Category.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Pack.Contains(q, StringComparison.OrdinalIgnoreCase));
-
-            foreach (var entry in filtered)
+            else
             {
-                var row = new UITextPanel<string>($"[{entry.Pack} | {entry.Category}] {entry.Label} ({entry.Frames} poses)", 0.78f);
-                row.Width.Set(415f, 0f);
-                row.OnLeftClick += (_, _) =>
-                {
-                    selected = entry;
-                    selectedFrame = 0;
-                    UpdateLabels();
-                    SoundEngine.PlaySound(SoundID.MenuTick);
-                };
-                list.Add(row);
+                var filtered = activeCat == "All" ? SpriteRegistry.All.AsEnumerable() : SpriteRegistry.All.Where(s => s.Category == activeCat);
+                if (!string.IsNullOrEmpty(q))
+                    filtered = filtered.Where(s => s.Label.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Category.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Pack.Contains(q, StringComparison.OrdinalIgnoreCase));
+                currentItems.AddRange(filtered);
             }
+            RenderPage();
             UpdateLabels();
+        }
+
+        private void RenderPage()
+        {
+            int totalPages = Math.Max(1, (currentItems.Count + PageSize - 1) / PageSize);
+            if (pageIndex >= totalPages) pageIndex = totalPages - 1;
+            pageText.SetText($"Page {pageIndex + 1} / {totalPages} ({currentItems.Count})");
+
+            for (int i = 0; i < PageSize; i++)
+            {
+                int idx = pageIndex * PageSize + i;
+                if (idx < currentItems.Count)
+                {
+                    if (currentItems[idx] is SpriteEntry se)
+                        rowButtons[i].SetText($"[{se.Pack} | {se.Category}] {se.Label} ({se.Frames} poses)");
+                    else if (currentItems[idx] is NamedLoadout ld)
+                        rowButtons[i].SetText($"[Squad] {ld.Name} ({ld.Members.Count} units) - Tap to Summon");
+                }
+                else
+                {
+                    rowButtons[i].SetText("---");
+                }
+            }
+        }
+
+        private void OnRowClicked(int slot)
+        {
+            int idx = pageIndex * PageSize + slot;
+            if (idx >= currentItems.Count) return;
+
+            if (currentItems[idx] is SpriteEntry se)
+            {
+                selected = se;
+                selectedFrame = 0;
+                UpdateLabels();
+                SoundEngine.PlaySound(SoundID.MenuTick);
+            }
+            else if (currentItems[idx] is NamedLoadout ld)
+            {
+                DespawnAll();
+                Player p = Main.LocalPlayer;
+                for (int k = 0; k < ld.Members.Count; k++)
+                {
+                    var m = ld.Members[k];
+                    int nIdx = NPC.NewNPC(p.GetSource_ItemUse(p.HeldItem), (int)p.Center.X + (k + 1) * 56 * p.direction, (int)p.Center.Y - 25, ModContent.NPCType<DynamicIsaacNPC>());
+                    if (nIdx >= 0 && nIdx < Main.maxNPCs && Main.npc[nIdx].ModNPC is DynamicIsaacNPC dyn)
+                        dyn.Configure(m.Key, m.Frame, m.Mode);
+                }
+                selectedText.SetText($"Summoned Squad: {ld.Name}");
+                SoundEngine.PlaySound(SoundID.Item44);
+            }
         }
 
         private void ChangeFrame(int delta)
@@ -359,14 +423,14 @@ namespace IsaacCustomPets
         {
             if (selected == null || typingLoadoutName) return;
             selectedText.SetText($"Selected: {selected.Label}");
-            frameText.SetText($"Pose: {selectedFrame + 1} / {selected.Frames}");
+            frameText.SetText($"Pose {selectedFrame + 1}/{selected.Frames}");
         }
 
         private void SpawnAs(int mode)
         {
             if (selected == null) return;
             Player p = Main.LocalPlayer;
-            int idx = NPC.NewNPC(p.GetSource_ItemUse(p.HeldItem), (int)p.Center.X + 52 * p.direction, (int)p.Center.Y - 25, ModContent.NPCType<DynamicIsaacNPC>());
+            int idx = NPC.NewNPC(p.GetSource_ItemUse(p.HeldItem), (int)p.Center.X + 56 * p.direction, (int)p.Center.Y - 25, ModContent.NPCType<DynamicIsaacNPC>());
             if (idx >= 0 && idx < Main.maxNPCs && Main.npc[idx].ModNPC is DynamicIsaacNPC dyn)
                 dyn.Configure(selected.Key, selectedFrame, mode);
             SoundEngine.PlaySound(SoundID.Item44);
@@ -396,10 +460,7 @@ namespace IsaacCustomPets
 
         public void HideUI() => SpawnerInterface?.SetState(null);
 
-        public override void UpdateUI(GameTime gameTime)
-        {
-            SpawnerInterface?.Update(gameTime);
-        }
+        public override void UpdateUI(GameTime gameTime) => SpawnerInterface?.Update(gameTime);
 
         public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
         {
