@@ -7,26 +7,7 @@ namespace IsaacCustomPets
     {
         public static readonly SpriteEntry[] All = new SpriteEntry[]
         {
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Angelofdeathhair", "Angelofdeathhair", 4),
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Bridalhair", "Bridalhair", 4),
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Deadhair", "Deadhair", 4),
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Hadfunhair", "Hadfunhair", 4),
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Innocenthair", "Innocenthair", 4),
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Swaghair", "Swaghair", 4),
-            new SpriteEntry("001 Oka s Lustfu", "Characters", "Wizoobhair", "Wizoobhair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXAngelofdeathhair", "2OXAngelofdeathhair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXBridalhair", "2OXBridalhair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXDeadhair", "2OXDeadhair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXHadfunhair", "2OXHadfunhair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXInnocenthair", "2OXInnocenthair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXSwaghair", "2OXSwaghair", 4),
-            new SpriteEntry("2576542618 Oka x", "Characters", "2OXWizoobhair", "2OXWizoobhair", 4),
-            new SpriteEntry("WoB Siren sCurse", "Characters", "CharacterB12Lilith", "Character B12Lilith", 6),
-            new SpriteEntry("WoB Siren sCurse", "Characters", "CharacterB13Keeper", "Character B13Keeper", 2),
-            new SpriteEntry("WoB Siren sCurse", "Characters", "NJupiterBody", "NJupiter Body", 6),
-            new SpriteEntry("WoB Siren sCurse", "Characters", "NJupiterBodyAngel", "NJupiter Body Angel", 6),
-            new SpriteEntry("WoB Siren sCurse", "Characters", "Azazelhead", "Azazelhead", 5),
-            new SpriteEntry("WoB Siren sCurse", "Characters", "N026TransformationEvilangel", "N026Transformation Evilangel", 6)
+            
         };
 
         public static readonly EffectEntry[] Effects = new EffectEntry[]
@@ -49,6 +30,12 @@ namespace IsaacCustomPets
             new EffectEntry("001 Oka s Lustfu", "Costume", "Lilith", "Lilith"),
             new EffectEntry("001 Oka s Lustfu", "Costume", "Keeper", "Keeper"),
             new EffectEntry("001 Oka s Lustfu", "Costume", "Keepernoose", "Keepernoose"),
+            new EffectEntry("001 Oka s Lustfu", "Costume", "Angelofdeathhair", "Angelofdeathhair"),
+            new EffectEntry("001 Oka s Lustfu", "Costume", "Bridalhair", "Bridalhair"),
+            new EffectEntry("001 Oka s Lustfu", "Costume", "Deadhair", "Deadhair"),
+            new EffectEntry("001 Oka s Lustfu", "Costume", "Hadfunhair", "Hadfunhair"),
+            new EffectEntry("001 Oka s Lustfu", "Costume", "Innocenthair", "Innocenthair"),
+            new EffectEntry("001 Oka s Lustfu", "Costume", "Swaghair", "Swaghair"),
             new EffectEntry("001 Oka s Lustfu", "Costume", "ShoopdawhoopBlack", "Shoopdawhoop Black"),
             new EffectEntry("001 Oka s Lustfu", "Costume", "ShoopdawhoopBlue", "Shoopdawhoop Blue"),
             new EffectEntry("001 Oka s Lustfu", "Costume", "ShoopdawhoopGreen", "Shoopdawhoop Green"),
@@ -524,6 +511,7 @@ namespace IsaacCustomPets
             new EffectEntry("WoB Siren sCurse", "Costume", "SamsonRed", "Samson Red"),
             new EffectEntry("WoB Siren sCurse", "Costume", "SamsonWhite", "Samson White"),
             new EffectEntry("WoB Siren sCurse", "Costume", "Azazel", "Azazel"),
+            new EffectEntry("WoB Siren sCurse", "Costume", "Azazelhead", "Azazelhead"),
             new EffectEntry("WoB Siren sCurse", "Costume", "Eden", "Eden"),
             new EffectEntry("WoB Siren sCurse", "Costume", "EdenBlack", "Eden Black"),
             new EffectEntry("WoB Siren sCurse", "Costume", "EdenBlue", "Eden Blue"),
