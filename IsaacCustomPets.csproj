@@ -11,10 +11,10 @@
       <HintPath>$(tModLoaderPath)/tModLoader.dll</HintPath>
     </Reference>
     <Reference Include="FNA">
-      <HintPath>$(tModLoaderPath)/Libraries/FNA/0.0.0.1/FNA.dll</HintPath>
+      <HintPath>$(tModLoaderPath)/FNA.dll</HintPath>
     </Reference>
     <Reference Include="ReLogic">
-      <HintPath>$(tModLoaderPath)/Libraries/ReLogic/0.0.0.1/ReLogic.dll</HintPath>
+      <HintPath>$(tModLoaderPath)/ReLogic.dll</HintPath>
     </Reference>
   </ItemGroup>
 </Project>
