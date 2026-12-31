@@ -8,28 +8,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Install Native Libs & Download tModLoader Headless
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download tModLoader DLLs & Build Mod
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-2.0-0 libopenal1
+          pip install -q pillow
           mkdir -p tml
           gh release download -R tModLoader/tModLoader -p "tModLoader.zip" -D tml
           unzip -q tml/tModLoader.zip -d tml
           find tml/Libraries -name "*.dll" -exec cp -n {} tml/ \;
-          find tml/Libraries -name "*.so*" -exec cp -n {} tml/ \;
-      - name: Compile IsaacCustomPets.tmod
-        run: |
-          SRC="$HOME/.local/share/Terraria/tModLoader/ModSources/IsaacCustomPets"
-          mkdir -p "$SRC"
-          cp -r Content build.txt description.txt IsaacCustomPets.csproj "$SRC/"
-          export tModLoaderPath="$(pwd)/tml"
-          export tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
-          export LD_LIBRARY_PATH="$(pwd)/tml:${LD_LIBRARY_PATH}"
-          export SDL_VIDEODRIVER=dummy
-          dotnet build "$SRC/IsaacCustomPets.csproj" -c Release -p:tModLoaderPath="$(pwd)/tml" -p:tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
-          dotnet tml/tModLoader.dll -server -build "$SRC" -eac "$SRC/IsaacCustomPets.csproj" -nosteam
+          dotnet build IsaacCustomPets.csproj -c Release -p:tModLoaderPath="$(pwd)/tml" -p:tModLoaderTargets="$(pwd)/tml/tModLoader.targets"
+          python3 pack_tmod.py
       - uses: actions/upload-artifact@v4
         with:
           name: isaac-custom-pets-tmod
-          path: ~/.local/share/Terraria/tModLoader/Mods/IsaacCustomPets.tmod
+          path: IsaacCustomPets.tmod
