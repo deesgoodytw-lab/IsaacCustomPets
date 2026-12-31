@@ -5,6 +5,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
 
 namespace IsaacCustomPets
 {
@@ -35,7 +36,89 @@ namespace IsaacCustomPets
             CreateRecipe().AddIngredient(ItemID.DirtBlock, 1).Register();
         }
     }
+    public class IsaacRelicOrb : ModItem
+    {
+        public override string Texture => "IsaacCustomPets/Content/UI/IsaacSpawnerTablet";
+        public string EffectKey = "";
+        public string EffectLabel = "Isaac Relic";
+        public bool IsPopup = false;
 
+        public override void SetDefaults()
+        {
+            Item.width = 32;
+            Item.height = 32;
+            Item.useTime = 18;
+            Item.useAnimation = 18;
+            Item.useStyle = ItemUseStyleID.Shoot;
+            Item.damage = 28;
+            Item.DamageType = DamageClass.Magic;
+            Item.knockBack = 3f;
+            Item.rare = ItemRarityID.Pink;
+            Item.UseSound = SoundID.Item21;
+            Item.autoReuse = true;
+            Item.shoot = ProjectileID.WaterBolt;
+            Item.shootSpeed = 11f;
+        }
+
+        public override void ModifyTooltips(System.Collections.Generic.List<TooltipLine> tooltips)
+        {
+            tooltips.Add(new TooltipLine(Mod, "RelicName", $"Pack Item: {EffectLabel}"));
+            tooltips.Add(new TooltipLine(Mod, "RelicHint", "Tap to fire Isaac tears and trigger its visual effect!"));
+        }
+
+        public override bool? UseItem(Player player)
+        {
+            if (player.whoAmI == Main.myPlayer && !string.IsNullOrEmpty(EffectKey))
+            {
+                if (IsPopup)
+                    ModContent.GetInstance<SpawnerUISystem>().TriggerPopup(EffectKey);
+                for (int i = 0; i < Main.maxNPCs; i++)
+                    if (Main.npc[i].active && Main.npc[i].ModNPC is DynamicIsaacNPC dyn)
+                        dyn.OverlayKey = EffectKey;
+            }
+            return true;
+        }
+
+        public override bool PreDrawInInventory(SpriteBatch spriteBatch, Vector2 position, Rectangle frame, Color drawColor, Color itemColor, Vector2 origin, float scale)
+        {
+            string p = $"IsaacCustomPets/Content/Popups/{EffectKey}";
+            if (!string.IsNullOrEmpty(EffectKey) && ModContent.HasAsset(p))
+            {
+                Texture2D tex = ModContent.Request<Texture2D>(p, AssetRequestMode.ImmediateLoad).Value;
+                float fit = Math.Min(30f / Math.Max(1, tex.Width), 30f / Math.Max(1, tex.Height));
+                spriteBatch.Draw(tex, position, null, drawColor, 0f, tex.Size() * 0.5f, fit, SpriteEffects.None, 0f);
+                return false;
+            }
+            return true;
+        }
+
+        public override bool PreDrawInWorld(SpriteBatch spriteBatch, Color lightColor, Color alphaColor, ref float rotation, ref float scale, int whoAmI)
+        {
+            string p = $"IsaacCustomPets/Content/Popups/{EffectKey}";
+            if (!string.IsNullOrEmpty(EffectKey) && ModContent.HasAsset(p))
+            {
+                Texture2D tex = ModContent.Request<Texture2D>(p, AssetRequestMode.ImmediateLoad).Value;
+                spriteBatch.Draw(tex, Item.Center - Main.screenPosition, null, lightColor, rotation, tex.Size() * 0.5f, 1f, SpriteEffects.None, 0f);
+                return false;
+            }
+            return true;
+        }
+
+        public override void SaveData(TagCompound tag)
+        {
+            tag["EffectKey"] = EffectKey;
+            tag["EffectLabel"] = EffectLabel;
+            tag["IsPopup"] = IsPopup;
+        }
+
+        public override void LoadData(TagCompound tag)
+        {
+            EffectKey = tag.GetString("EffectKey");
+            EffectLabel = tag.GetString("EffectLabel");
+            IsPopup = tag.GetBool("IsPopup");
+            if (!string.IsNullOrEmpty(EffectLabel)) Item.SetNameOverride(EffectLabel);
+        }
+    }
     public class DynamicIsaacNPC : ModNPC
     {
         public override string Texture => "IsaacCustomPets/Content/UI/IsaacSpawnerTablet";
@@ -43,18 +126,17 @@ namespace IsaacCustomPets
         public string SpriteKey = "";
         public string OverlayKey = "";
         public int ChosenFrame = 0;
-        private bool isAttacking = false;
         private int attackCooldown = 0;
 
         public override void SetStaticDefaults()
         {
-            Main.npcFrameCount[Type] = 64;
+            Main.npcFrameCount[Type] = 1;
         }
 
         public override void SetDefaults()
         {
-            NPC.width = 34;
-            NPC.height = 50;
+            NPC.width = 40;
+            NPC.height = 48;
             NPC.damage = 18;
             NPC.defense = 10;
             NPC.lifeMax = 500;
@@ -68,8 +150,9 @@ namespace IsaacCustomPets
         {
             SpriteKey = key;
             OverlayKey = overlay;
-            ChosenFrame = frame % 5;
+            ChosenFrame = frame;
             NPC.ai[0] = mode;
+            int hash = Math.Abs(key.GetHashCode());
 
             if (mode == 0)
             {
@@ -92,11 +175,13 @@ namespace IsaacCustomPets
             else if (mode == 2)
             {
                 NPC.friendly = false;
-                NPC.lifeMax = 600;
-                NPC.life = 600;
+                NPC.lifeMax = 650;
+                NPC.life = 650;
                 NPC.damage = 28;
-                NPC.aiStyle = 3;
-                AIType = NPCID.Zombie;
+                int archetype = hash % 3;
+                if (archetype == 0) { NPC.aiStyle = 3; AIType = NPCID.Zombie; }
+                else if (archetype == 1) { NPC.noGravity = true; NPC.aiStyle = 2; AIType = NPCID.DemonEye; }
+                else { NPC.aiStyle = 8; AIType = NPCID.DarkCaster; }
             }
             else if (mode == 3)
             {
@@ -108,59 +193,29 @@ namespace IsaacCustomPets
                 NPC.damage = 55;
                 NPC.noGravity = true;
                 NPC.noTileCollide = true;
-                NPC.aiStyle = 4;
-                AIType = NPCID.EyeofCthulhu;
+                NPC.aiStyle = (hash % 2 == 0) ? 4 : 5;
+                AIType = (hash % 2 == 0) ? NPCID.EyeofCthulhu : NPCID.QueenBee;
             }
         }
-        public override void FindFrame(int frameHeight)
-        {
-            int viewBlock = 0;
-            if (ChosenFrame == 1) viewBlock = 0;
-            else if (ChosenFrame == 2) viewBlock = 1;
-            else if (ChosenFrame == 3) viewBlock = 2;
-            else if (ChosenFrame == 4) viewBlock = 3;
-            else
-            {
-                if (isAttacking) viewBlock = 3;
-                else viewBlock = Math.Abs(NPC.velocity.X) > 0.6f ? 0 : 1;
-            }
-
-            int subFrame = 0;
-            if (NPC.ai[0] == 0)
-            {
-                NPC.frameCounter += 0.25;
-                subFrame = 2 + ((int)NPC.frameCounter % 14);
-            }
-            else if (NPC.velocity.Y != 0f)
-            {
-                subFrame = 1;
-            }
-            else if (Math.Abs(NPC.velocity.X) > 0.2f)
-            {
-                NPC.frameCounter += Math.Abs(NPC.velocity.X) * 0.22;
-                subFrame = 2 + ((int)NPC.frameCounter % 14);
-            }
-
-            NPC.frame.Y = (viewBlock * 16 + subFrame) * frameHeight;
-        }
-
         public override void AI()
         {
             if (attackCooldown > 0) attackCooldown--;
-            isAttacking = false;
 
             if (NPC.ai[0] == 2 || NPC.ai[0] == 3)
             {
                 Player targetP = Main.player[Player.FindClosest(NPC.position, NPC.width, NPC.height)];
-                float d = Vector2.Distance(NPC.Center, targetP.Center);
-                if (d < 340f)
+                if (Vector2.Distance(NPC.Center, targetP.Center) < 360f && attackCooldown == 0 && Main.netMode != NetmodeID.MultiplayerClient)
                 {
-                    isAttacking = true;
-                    if (attackCooldown == 0 && Main.netMode != NetmodeID.MultiplayerClient)
+                    attackCooldown = NPC.ai[0] == 3 ? 45 : 70;
+                    Vector2 dir = Vector2.Normalize(targetP.Center - NPC.Center);
+                    if (NPC.ai[0] == 3)
                     {
-                        attackCooldown = 65;
-                        Vector2 vel = Vector2.Normalize(targetP.Center - NPC.Center) * 8f;
-                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, vel, ProjectileID.WaterBolt, 16, 1f, Main.myPlayer);
+                        for (int s = -1; s <= 1; s++)
+                            Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, dir.RotatedBy(s * 0.25f) * 8.5f, ProjectileID.WaterBolt, 20, 1f, Main.myPlayer);
+                    }
+                    else
+                    {
+                        Projectile.NewProjectile(NPC.GetSource_FromAI(), NPC.Center, dir * 8f, ProjectileID.WaterBolt, 15, 1f, Main.myPlayer);
                     }
                 }
             }
@@ -171,7 +226,6 @@ namespace IsaacCustomPets
                     NPC enemy = Main.npc[i];
                     if (enemy.active && !enemy.friendly && enemy.damage > 0 && Vector2.Distance(NPC.Center, enemy.Center) < 320f)
                     {
-                        isAttacking = true;
                         if (attackCooldown == 0 && Main.netMode != NetmodeID.MultiplayerClient)
                         {
                             attackCooldown = 50;
@@ -218,11 +272,13 @@ namespace IsaacCustomPets
 
                 NPC.velocity = Vector2.Lerp(NPC.velocity, diff * 0.09f + separation, 0.2f);
                 NPC.spriteDirection = (p.Center.X - NPC.Center.X) >= 0 ? 1 : -1;
+                NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.025f, -0.2f, 0.2f);
                 Lighting.AddLight(NPC.Center, 0.8f, 0.5f, 0.9f);
             }
             else
             {
                 NPC.spriteDirection = NPC.velocity.X >= 0 ? 1 : -1;
+                NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.015f, -0.15f, 0.15f);
             }
         }
 
@@ -232,12 +288,9 @@ namespace IsaacCustomPets
             string path = $"IsaacCustomPets/Content/Entities/{SpriteKey}";
             if (!ModContent.HasAsset(path)) return false;
             Texture2D tex = ModContent.Request<Texture2D>(path, AssetRequestMode.ImmediateLoad).Value;
-            int frameHeight = tex.Height / 64;
-            int currentFrame = Math.Clamp(NPC.frame.Y / Math.Max(1, frameHeight), 0, 63);
-            Rectangle srcRect = new Rectangle(0, currentFrame * frameHeight, tex.Width, frameHeight);
             SpriteEffects fx = NPC.spriteDirection == -1 ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-            Vector2 origin = new Vector2(tex.Width * 0.5f, frameHeight * 0.5f);
-            spriteBatch.Draw(tex, NPC.Center - screenPos, srcRect, drawColor, 0f, origin, NPC.scale, fx, 0f);
+            Vector2 origin = tex.Size() * 0.5f;
+            spriteBatch.Draw(tex, NPC.Center - screenPos, null, drawColor, NPC.rotation, origin, NPC.scale, fx, 0f);
 
             if (!string.IsNullOrEmpty(OverlayKey))
             {
@@ -245,9 +298,7 @@ namespace IsaacCustomPets
                 if (ModContent.HasAsset(ovPath))
                 {
                     Texture2D ovTex = ModContent.Request<Texture2D>(ovPath, AssetRequestMode.ImmediateLoad).Value;
-                    Vector2 ovOrigin = ovTex.Size() * 0.5f;
-                    Vector2 offset = new Vector2(0f, -14f);
-                    spriteBatch.Draw(ovTex, NPC.Center + offset - screenPos, null, drawColor, 0f, ovOrigin, NPC.scale * 0.95f, fx, 0f);
+                    spriteBatch.Draw(ovTex, NPC.Center + new Vector2(0f, -14f) - screenPos, null, drawColor, 0f, ovTex.Size() * 0.5f, NPC.scale * 0.9f, fx, 0f);
                 }
             }
             return false;
