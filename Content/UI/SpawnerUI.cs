@@ -500,13 +500,8 @@ namespace IsaacCustomPets
 
         public override void UpdateUI(GameTime gameTime)
         {
-            SpawnerInterface?.Update(gameTime);
-            if (popupTimer > 0) popupTimer--;
-        }
-
         public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
         {
-cat << 'EOF' >> Content/UI/SpawnerUI.cs
             int mouseTextIndex = layers.FindIndex(layer => layer.Name.Equals("Vanilla: Mouse Text"));
             if (mouseTextIndex != -1)
             {
